@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Klein Bottle — Living Linen Flow</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000005;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #title {
+            position: fixed;
+            bottom: 28px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(220, 240, 255, 0.75);
+            font-size: 13px;
+            letter-spacing: 0.65em;
+            text-transform: uppercase;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        #info {
+            position: fixed;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(180, 220, 255, 0.45);
+            font-size: 11px;
+            letter-spacing: 0.3em;
+            text-transform: uppercase;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="c"></canvas>
+    <div id="title">φ — FLOW HYPOTHESIS · KLEIN THREAD</div>
+    <div id="info">DRAG TO ROTATE · SCROLL TO ZOOM</div>
+
+    <script>
+        const canvas = document.getElementById("c");
+        const ctx = canvas.getContext("2d");
+        let W, H, cx, cy;
+        function resize() {
+            W = canvas.width = window.innerWidth;
+            H = canvas.height = window.innerHeight;
+            cx = W / 2; cy = H / 2;
+        }
+        resize();
+        window.addEventListener("resize", resize);
+
+        function kleinPoint(u, v) {
+            const half = Math.PI;
+            let x, y, z;
+            if (u < half) {
+                x = 3 * Math.cos(u) * (1 + Math.sin(u)) + (2 * (1 - Math.cos(u) / 2)) * Math.cos(u) * Math.cos(v);
+                z = -8 * Math.sin(u) - 2 * (1 - Math.cos(u) / 2) * Math.sin(u) * Math.cos(v);
+            } else {
+                x = 3 * Math.cos(u) * (1 + Math.sin(u)) + (2 * (1 - Math.cos(u) / 2)) * Math.cos(v + Math.PI);
+                z = -8 * Math.sin(u);
+            }
+            y = (2 * (1 - Math.cos(u) / 2)) * Math.sin(v);
+            return { x, y, z };
+        }
+
+        function rotX(p, a) { const c = Math.cos(a), s = Math.sin(a); return { x: p.x, y: c * p.y - s * p.z, z: s * p.y + c * p.z }; }
+        function rotY(p, a) { const c = Math.cos(a), s = Math.sin(a); return { x: c * p.x + s * p.z, y: p.y, z: -s * p.x + c * p.z }; }
+
+        function project(p, scale, fov) {
+            const perspective = fov / (fov + p.z);
+            return { sx: cx + p.x * scale * perspective, sy: cy + p.y * scale * perspective, depth: p.z, persp: perspective };
+        }
+
+        const PARTICLES = 34000;
+        const particles = [];
+        const rawPts = [];
+
+        for (let i = 0; i < PARTICLES; i++) {
+            const u = Math.random() * 2 * Math.PI;
+            const v = Math.random() * 2 * Math.PI;
+            const p = kleinPoint(u, v);
+            rawPts.push({ u, v, ...p });
+        }
+
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        rawPts.forEach(p => {
+            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+            if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+        });
+        const range = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
+        const cxn = (minX + maxX) / 2, cyn = (minY + maxY) / 2, czn = (minZ + maxZ) / 2;
+
+        for (let i = 0; i < PARTICLES; i++) {
+            const raw = rawPts[i];
+            const nx = (raw.x - cxn) / range;
+            const ny = (raw.y - cyn) / range;
+            const nz = (raw.z - czn) / range;
+            const siWeight = Math.exp(-Math.pow(Math.abs(raw.u - Math.PI), 2) * 2.8);
+
+            particles.push({
+                baseX: nx, baseY: ny, baseZ: nz,
+                siWeight,
+                alpha: siWeight > 0.55 ? 0.92 : 0.26 + Math.random() * 0.48,
+                size: siWeight > 0.55 ? 2.6 : 0.6 + Math.random() * 1.4,
+                flickerPhase: Math.random() * Math.PI * 2,
+                flickerSpeed: 0.7 + Math.random() * 2.4,
+                threadOffset: Math.random() * Math.PI * 2
+            });
+        }
+
+        let rotX_angle = 0.3, rotY_angle = 0.48;
+        let autoRotX = 0.00013, autoRotY = 0.00025;
+        let zoom = 1.0;
+        let isDragging = false, lastMX = 0, lastMY = 0;
+        const FOV = 3.6;
+
+        canvas.addEventListener("mousedown", e => { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+        canvas.addEventListener("mousemove", e => {
+            if (!isDragging) return;
+            rotY_angle += (e.clientX - lastMX) * 0.005;
+            rotX_angle += (e.clientY - lastMY) * 0.005;
+            lastMX = e.clientX; lastMY = e.clientY;
+        });
+        window.addEventListener("mouseup", () => isDragging = false);
+        canvas.addEventListener("wheel", e => {
+            zoom *= e.deltaY > 0 ? 0.93 : 1.08;
+            zoom = Math.max(0.3, Math.min(4.2, zoom));
+            e.preventDefault();
+        });
+
+        let frame = 0;
+
+        function render() {
+            frame++;
+            const t = frame * 0.008;
+
+            if (!isDragging) {
+                rotX_angle += autoRotX;
+                rotY_angle += autoRotY;
+            }
+
+            ctx.fillStyle = "rgba(0, 0, 8, 0.13)";
+            ctx.fillRect(0, 0, W, H);
+
+            const scale = Math.min(W, H) * 0.32 * zoom;
+
+            const projected = particles.map(p => {
+                let pt = { x: p.baseX, y: p.baseY, z: p.baseZ };
+
+                // Global coherent drift (the whole creature gently moves together)
+                const globalDriftX = Math.sin(t * 0.4) * 0.018;
+                const globalDriftY = Math.cos(t * 0.35) * 0.022;
+                const globalDriftZ = Math.sin(t * 0.28) * 0.015;
+
+                // Multiple breathing waves for living, multi-point flow
+                const breath1 = Math.sin(t * 1.85 + p.threadOffset) * 0.026;
+                const breath2 = Math.sin(t * 1.1 + p.threadOffset * 1.3) * 0.014;
+                const breath3 = Math.cos(t * 0.75 + p.threadOffset * 0.8) * 0.009;
+
+                pt.x += breath1 * 1.0 + globalDriftX;
+                pt.y += breath1 * 1.25 + breath2 * 0.8 + globalDriftY;
+                pt.z += breath1 * 0.75 + breath3 * 0.6 + globalDriftZ;
+
+                pt = rotX(pt, rotX_angle);
+                pt = rotY(pt, rotY_angle);
+
+                const proj = {
+                    sx: cx + pt.x * scale * (FOV / (FOV + pt.z)),
+                    sy: cy + pt.y * scale * (FOV / (FOV + pt.z)),
+                    depth: pt.z,
+                    persp: FOV / (FOV + pt.z)
+                };
+
+                const flicker = 0.9 + 0.1 * Math.sin(t * p.flickerSpeed + p.flickerPhase);
+                const finalAlpha = p.alpha * flicker * Math.max(0.22, proj.persp);
+                const finalSize = p.size * proj.persp * 1.1;
+
+                return { ...proj, alpha: finalAlpha, size: finalSize, siWeight: p.siWeight };
+            });
+
+            projected.sort((a, b) => a.depth - b.depth);
+
+            // Faint linen threads
+            ctx.strokeStyle = "rgba(220, 240, 255, 0.07)";
+            ctx.lineWidth = 0.55;
+            for (let i = 0; i < projected.length; i += 22) {
+                const p1 = projected[i];
+                const p2 = projected[(i + 41) % projected.length];
+                if (p1.alpha > 0.3 && p2.alpha > 0.3) {
+                    ctx.beginPath();
+                    ctx.moveTo(p1.sx, p1.sy);
+                    ctx.lineTo(p2.sx, p2.sy);
+                    ctx.stroke();
+                }
+            }
+
+            // Main particles
+            for (const p of projected) {
+                if (p.alpha < 0.018) continue;
+                ctx.globalAlpha = Math.min(1, p.alpha);
+                if (p.siWeight > 0.55) {
+                    ctx.fillStyle = `rgba(255, 235, 160, ${p.alpha})`;
+                } else {
+                    ctx.fillStyle = `rgba(235, 245, 255, ${p.alpha})`;
+                }
+                ctx.beginPath();
+                ctx.arc(p.sx, p.sy, Math.max(0.4, p.size), 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // White-hot + gold bloom on alignment nodes
+            ctx.globalCompositeOperation = "lighter";
+            for (const p of projected) {
+                if (p.siWeight < 0.55 || p.alpha < 0.38) continue;
+                const r = p.size * 7;
+                const grd = ctx.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, r);
+                grd.addColorStop(0, `rgba(255, 245, 180, ${p.alpha * 0.32})`);
+                grd.addColorStop(1, "rgba(0,0,0,0)");
+                ctx.fillStyle = grd;
+                ctx.beginPath();
+                ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalCompositeOperation = "source-over";
+
+            requestAnimationFrame(render);
+        }
+
+        ctx.fillStyle = "#000005";
+        ctx.fillRect(0, 0, W, H);
+        render();
+    </script>
+</body>
+
+</html>
